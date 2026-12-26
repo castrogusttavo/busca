@@ -1,3 +1,7 @@
+mod views;
+
+pub use views::run_instant;
+
 use std::{
     cell::{Cell, RefCell},
     ffi::{OsStr, OsString},
@@ -13,9 +17,10 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use crate::{
     calc,
     catalog::{self, Item, Kind, Section, Usage},
-    clipboard::HISTORY,
+    clipboard::{self, HISTORY},
     color::Color,
     config::Config,
+    ext::Extension,
     icons,
     search::{self, Filter},
     text::{self, tr},
@@ -33,13 +38,33 @@ enum Action {
     Copy,
     Info,
     Remove,
+    Insert,
+    CopyUrl,
+    AiSearch,
+    UseAsText,
+    Pin,
+    Regenerate,
 }
 
 impl Action {
     fn available(item: &Item) -> Vec<Action> {
         match item.kind {
-            Kind::App | Kind::Calc | Kind::Color => return vec![Action::Open],
+            Kind::App | Kind::Calc | Kind::Color | Kind::Command | Kind::Toggle | Kind::Timer => {
+                return vec![Action::Open];
+            }
             Kind::Clip => return vec![Action::Open, Action::Remove],
+            Kind::Emoji => return vec![Action::Open, Action::Copy],
+            Kind::Case => return vec![Action::Open, Action::Insert, Action::Pin],
+            Kind::Secret => return vec![Action::Open, Action::Regenerate],
+            Kind::Web => {
+                return vec![
+                    Action::Open,
+                    Action::CopyUrl,
+                    Action::AiSearch,
+                    Action::Copy,
+                    Action::UseAsText,
+                ];
+            }
             Kind::File | Kind::Folder => {}
         }
         let edit = catalog::editable(Path::new(&item.key)).then_some(Action::Edit);
@@ -50,22 +75,45 @@ impl Action {
             .collect()
     }
 
-    fn describe(self) -> (&'static str, &'static str, &'static str) {
+    /// Title, key and glyph, as shown for that kind of item.
+    fn describe(self, kind: Kind) -> (&'static str, &'static str, &'static str) {
         match self {
-            Action::Open => (tr("Open", "Abrir"), "Enter", "open"),
+            Action::Open => match kind {
+                Kind::Emoji => (tr("Insert", "Inserir"), "Enter", "open"),
+                Kind::Web => (tr("Open in browser", "Abrir no navegador"), "Enter", "open"),
+                Kind::Case | Kind::Secret => (tr("Copy", "Copiar"), "Enter", "copy"),
+                _ => (tr("Open", "Abrir"), "Enter", "open"),
+            },
             Action::Edit => (tr("Open in editor", "Abrir no editor"), "Ctrl+E", "code"),
             Action::Reveal => (
                 tr("Show in folder", "Mostrar na pasta"),
                 "Ctrl+Enter",
                 "folder-open",
             ),
-            Action::Copy => (tr("Copy path", "Copiar caminho"), "Ctrl+C", "copy"),
+            Action::Copy => match kind {
+                Kind::File | Kind::Folder => (tr("Copy path", "Copiar caminho"), "Ctrl+C", "copy"),
+                _ => (tr("Copy", "Copiar"), "Ctrl+C", "copy"),
+            },
             Action::Info => (tr("Details", "Informações"), "Ctrl+I", "info"),
             Action::Remove => (
                 tr("Remove from history", "Tirar do histórico"),
                 "Ctrl+D",
                 "trash",
             ),
+            Action::Insert => (
+                tr("Type into the app", "Digitar no app"),
+                "Ctrl+Enter",
+                "open",
+            ),
+            Action::CopyUrl => (tr("Copy address", "Copiar endereço"), "Ctrl+U", "copy"),
+            Action::AiSearch => (
+                tr("Search in AI mode", "Buscar no modo IA"),
+                "Ctrl+Enter",
+                "web",
+            ),
+            Action::UseAsText => (tr("Use as search text", "Usar como texto"), "Tab", "search"),
+            Action::Pin => (tr("Pin or unpin", "Fixar ou soltar"), "Ctrl+P", "pin"),
+            Action::Regenerate => (tr("Generate another", "Gerar outra"), "Ctrl+R", "refresh"),
         }
     }
 }
@@ -79,10 +127,13 @@ struct State {
     current: usize,
     menu: Option<gtk4::Popover>,
     details: bool,
+    views: views::State,
 }
 
 pub struct Launcher {
     window: gtk4::ApplicationWindow,
+    view: Cell<Option<Extension>>,
+    back: gtk4::Button,
     config: std::sync::Arc<Config>,
     lens: gtk4::Image,
     input: gtk4::Text,
@@ -330,6 +381,11 @@ impl Launcher {
         field.add_overlay(&ghost);
         let best = gtk4::Image::new();
         best.set_size_request(32, 32);
+        let back = button("back");
+        back.set_visible(false);
+        back.set_valign(gtk4::Align::Center);
+        back.set_child(Some(&gtk4::Image::new()));
+        bar.append(&back);
         bar.append(&lens);
         bar.append(&field);
         bar.append(&best);
@@ -371,6 +427,8 @@ impl Launcher {
 
         let launcher = Rc::new(Launcher {
             window,
+            view: Cell::new(None),
+            back,
             config: std::sync::Arc::new(Config::load()),
             lens,
             input,
@@ -421,6 +479,13 @@ impl Launcher {
         });
         self.window.add_controller(keys);
 
+        let weak = Rc::downgrade(self);
+        self.back.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.leave();
+            }
+        });
+
         let outside = gtk4::GestureClick::new();
         let weak = Rc::downgrade(self);
         let (surface, inside) = (root.clone(), column.clone());
@@ -436,11 +501,15 @@ impl Launcher {
 
     pub fn theme_changed(self: &Rc<Self>) {
         icons::show(&self.lens, None, "search", 24);
+        self.show_back();
         self.render();
     }
 
-    pub fn show_clipboard(self: &Rc<Self>) {
-        self.set_filter(Filter::Clipboard);
+    /// Through `wl-copy`, which keeps non-ASCII text intact after the window is gone.
+    fn copy(&self, text: &str) {
+        if !clipboard::set(text, false) {
+            self.window.clipboard().set_text(text);
+        }
     }
 
     pub fn is_open(&self) -> bool {
@@ -468,6 +537,11 @@ impl Launcher {
         self.failed.set(false);
         let query = self.query();
         let filter = self.filter.get();
+        if let Some(view) = self.view.get() {
+            self.searching.set(false);
+            self.view_changed(view, generation);
+            return;
+        }
         let wanted = !query.is_empty()
             && !matches!(filter, Filter::Apps | Filter::Clipboard)
             && Color::parse(&query).is_none()
@@ -515,6 +589,9 @@ impl Launcher {
 
     fn sections(&self) -> Vec<Section> {
         let query = self.query();
+        if let Some(view) = self.view.get() {
+            return self.view_sections(view, &query);
+        }
         if self.filter.get() == Filter::Clipboard {
             return vec![(
                 tr("Copied recently", "Copiados recentemente"),
@@ -556,6 +633,16 @@ impl Launcher {
             let item = Item::value(Kind::Calc, result.clone(), result, query.clone());
             sections.insert(0, (tr("Calculator", "Calculadora"), vec![item]));
         }
+        if self.filter.get() == Filter::All {
+            sections.push(self.web_section(&query));
+        }
+        if matches!(self.filter.get(), Filter::All | Filter::Apps) {
+            let first_files = sections
+                .iter()
+                .position(|(title, _)| *title != tr("Applications", "Aplicativos"));
+            let at = first_files.unwrap_or(sections.len());
+            sections.insert(at, self.command_section(&query));
+        }
         sections.retain(|(_, items)| !items.is_empty());
         sections
     }
@@ -563,7 +650,8 @@ impl Launcher {
     fn render_chips(self: &Rc<Self>) {
         clear(&self.chips);
         let history = self.filter.get() == Filter::Clipboard;
-        self.chips.set_visible(history || !self.query().is_empty());
+        let typing = history || !self.query().is_empty();
+        self.chips.set_visible(typing && self.view.get().is_none());
         for filter in Filter::ALL {
             let chip = button("chip");
             chip.set_label(filter.label());
@@ -589,14 +677,18 @@ impl Launcher {
     fn render(self: &Rc<Self>) {
         self.close_menu();
         self.render_chips();
+        if self.view.get() == Some(Extension::Json) {
+            self.render_json();
+            return;
+        }
         clear(&self.content);
         let sections = self.sections();
         let mut items = Vec::new();
         let mut cells = Vec::new();
         let mut rows = Vec::new();
 
-        if let Some(color) =
-            Color::parse(&self.query()).filter(|_| self.filter.get() != Filter::Clipboard)
+        if let Some(color) = Color::parse(&self.query())
+            .filter(|_| self.filter.get() != Filter::Clipboard && self.view.get().is_none())
         {
             self.content.append(&preview(color));
         }
@@ -647,6 +739,8 @@ impl Launcher {
             }
             self.content.append(&grid);
         }
+        let split = (self.view.get() == Some(Extension::Case) && !items.is_empty())
+            .then(|| self.split_for_preview());
 
         if items.is_empty() && !self.searching.get() {
             self.render_empty();
@@ -658,11 +752,16 @@ impl Launcher {
             state.cells = cells;
             state.rows = rows;
             state.details = false;
+            state.views.preview = split;
         }
         self.select(self.state_current());
     }
 
     fn render_empty(self: &Rc<Self>) {
+        if let Some(view) = self.view.get() {
+            self.render_view_empty(view);
+            return;
+        }
         let filter = self.filter.get();
         let empty = boxed(gtk4::Orientation::Vertical, 12, "");
         empty.set_margin_top(32);
@@ -741,10 +840,22 @@ impl Launcher {
         let cell = button("cell");
         cell.add_css_class("row");
         cell.set_hexpand(true);
-        cell.set_size_request(WIDTH - 32, -1);
+        let narrow = self.view.get() == Some(Extension::Case);
+        cell.set_size_request(
+            if narrow {
+                views::LIST_WIDTH
+            } else {
+                WIDTH - 32
+            },
+            -1,
+        );
         let body = boxed(gtk4::Orientation::Horizontal, 12, "");
         let picture = gtk4::Image::new();
-        body.append(&picture);
+        if item.kind == Kind::Emoji {
+            body.append(&label(&item.key, "emoji"));
+        } else {
+            body.append(&picture);
+        }
         let first_line = item.name.trim().lines().next().unwrap_or_default();
         let name = label(&first_line.chars().take(200).collect::<String>(), "value");
         name.set_hexpand(true);
@@ -756,11 +867,12 @@ impl Launcher {
         body.append(&name);
         let detail = label(&item.description, "muted");
         detail.set_ellipsize(pango::EllipsizeMode::End);
-        detail.set_max_width_chars(28);
+        detail.set_max_width_chars(if narrow { 18 } else { 28 });
         body.append(&detail);
         cell.set_child(Some(&body));
         match Color::parse(&item.key).filter(|_| item.kind == Kind::Clip) {
             Some(color) => swatch_into(&picture, color, 18),
+            None if item.kind == Kind::Emoji => {}
             None => icons::show(&picture, None, item.glyph, 18),
         }
         self.activate_on_click(&cell, index);
@@ -821,12 +933,18 @@ impl Launcher {
                 }
             }
         }
+        self.update_preview();
         self.update_bar();
         self.update_footer(None);
     }
 
     fn update_bar(&self) {
         let typed = self.input.text().to_string();
+        if self.view.get().is_some() {
+            self.ghost.set_text("");
+            self.best.set_paintable(gdk::Paintable::NONE);
+            return;
+        }
         let color = Color::parse(&typed);
         if let Some(color) = color {
             self.ghost.set_text("");
@@ -835,7 +953,7 @@ impl Launcher {
         }
         let item = self
             .selected()
-            .filter(|i| !typed.is_empty() && i.kind != Kind::Clip);
+            .filter(|i| !typed.is_empty() && !matches!(i.kind, Kind::Clip | Kind::Web));
         let Some(item) = item else {
             self.ghost.set_text("");
             self.best.set_paintable(gdk::Paintable::NONE);
@@ -883,8 +1001,14 @@ impl Launcher {
         }
         self.retry.set_visible(failed);
         self.hint.set_visible(!failed);
-        let copies = self.selected().is_some_and(|i| i.kind.is_value());
-        let hint = if self.state.borrow().details {
+        let kind = self.selected().map(|i| i.kind);
+        let copies = matches!(
+            kind,
+            Some(Kind::Calc | Kind::Color | Kind::Clip | Kind::Case | Kind::Secret)
+        );
+        let hint = if let Some(hint) = self.view_hint() {
+            hint
+        } else if self.state.borrow().details {
             tr("Esc back", "Esc voltar")
         } else if copies {
             tr("Enter copy", "Enter copiar")
@@ -943,13 +1067,16 @@ impl Launcher {
         let control = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
         let at_end = self.input.position() == i32::from(self.input.text_length());
         let enter = matches!(key, gdk::Key::Return | gdk::Key::KP_Enter);
+        if let Some(handled) = self.view_key(key, modifiers) {
+            return handled;
+        }
         match key {
             gdk::Key::Escape if self.state.borrow().details => self.render(),
             gdk::Key::Escape if !self.input.text().is_empty() => self.set_query(""),
             gdk::Key::Escape if self.filter.get() == Filter::Clipboard => {
                 self.set_filter(Filter::All)
             }
-            gdk::Key::h if control => self.show_clipboard(),
+            gdk::Key::h if control => self.enter(Extension::Clipboard),
             gdk::Key::d if control => self.run(Action::Remove),
             gdk::Key::Escape => self.close(),
             gdk::Key::k if control => self.open_menu(),
@@ -992,7 +1119,7 @@ impl Launcher {
         };
         let list = boxed(gtk4::Orientation::Vertical, 2, "");
         for action in Action::available(&item) {
-            let (title, keys, glyph) = action.describe();
+            let (title, keys, glyph) = action.describe(item.kind);
             let row = boxed(gtk4::Orientation::Horizontal, 12, "");
             let picture = gtk4::Image::new();
             let title = label(title, "title");
@@ -1045,12 +1172,17 @@ impl Launcher {
             )));
             return;
         }
+        if !matches!(item.kind, Kind::App | Kind::File | Kind::Folder)
+            && self.run_view(&item, action)
+        {
+            return;
+        }
         if item.kind.is_value() {
             if action == Action::Remove {
                 HISTORY.with_borrow_mut(|history| history.remove(item.id));
                 self.render();
             } else {
-                self.window.clipboard().set_text(&item.key);
+                self.copy(&item.key);
                 self.close();
             }
             return;
@@ -1076,11 +1208,17 @@ impl Launcher {
                     .map(drop)
                 }),
             Action::Copy => {
-                self.window.clipboard().set_text(&item.key);
+                self.copy(&item.key);
                 self.update_footer(Some((tr("Path copied", "Caminho copiado"), false)));
                 return;
             }
-            Action::Remove => return,
+            Action::Remove
+            | Action::Insert
+            | Action::CopyUrl
+            | Action::AiSearch
+            | Action::UseAsText
+            | Action::Pin
+            | Action::Regenerate => return,
             Action::Info => {
                 self.show_details(&item);
                 return;

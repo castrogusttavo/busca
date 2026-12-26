@@ -3,6 +3,7 @@ mod catalog;
 mod clipboard;
 mod color;
 mod config;
+mod ext;
 mod icons;
 mod search;
 mod text;
@@ -15,7 +16,10 @@ use std::{
 
 use gtk4::{gdk, gio, glib, prelude::*};
 
-use crate::config::Config;
+use crate::{
+    config::Config,
+    ext::{Extension, pomodoro},
+};
 
 // GTK 4.24 asks the compositor for its own, empty blur region, which overrides compositor blur rules
 pub const OWN_ENVIRONMENT: [(&str, &str); 2] = [
@@ -32,6 +36,9 @@ Usage:
   busca --daemon     start in the background
   busca search TEXT  show with TEXT typed
   busca clipboard    show the clipboard history
+  busca emoji        open a command: also case, password, web, json, pomodoro
+  busca ip           copy your public IP
+  busca pomodoro focus|short|long|toggle|reset|status
   busca quit         stop the background process
 
 Config: ~/.config/busca/config and ~/.config/busca/style.css
@@ -52,7 +59,57 @@ fn apply_theme(provider: &gtk4::CssProvider) {
     icons::use_light_glyphs(light);
 }
 
+pub fn notify(title: &str, body: &str) {
+    let sent = std::process::Command::new("notify-send")
+        .args(["--app-name", "busca", "--", title, body])
+        .spawn();
+    match sent {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
+        Err(error) => eprintln!("busca: {title}: {body} ({error})"),
+    }
+}
+
+/// Timer commands only touch its file, so the bar can poll without starting GTK.
+fn pomodoro_command(action: &str) -> bool {
+    let now = pomodoro::now();
+    let timer = pomodoro::load();
+    match action {
+        "status" => println!("{}", pomodoro::status(timer, now)),
+        "toggle" => pomodoro::save(timer.map(|t| t.toggled(now))),
+        "reset" => pomodoro::save(None),
+        _ => {
+            let Some(phase) = pomodoro::Phase::from_id(action) else {
+                return false;
+            };
+            let minutes = Config::load().pomodoro[phase as usize];
+            pomodoro::save(Some(pomodoro::Timer::start(phase, minutes * 60, now)));
+        }
+    }
+    true
+}
+
+fn finish_pomodoro() {
+    let Some(timer) = pomodoro::load() else {
+        return;
+    };
+    if !timer.paused && timer.left(pomodoro::now()) == 0 {
+        pomodoro::save(None);
+        notify(
+            timer.phase.title(),
+            text::tr("Time is up", "O tempo acabou"),
+        );
+    }
+}
+
 fn main() -> glib::ExitCode {
+    let mut arguments = std::env::args().skip(1);
+    if arguments.next().as_deref() == Some("pomodoro")
+        && arguments.next().is_some_and(|a| pomodoro_command(&a))
+    {
+        return glib::ExitCode::SUCCESS;
+    }
     match std::env::args().nth(1).as_deref() {
         Some("-h" | "--help") => {
             println!("{HELP}");
@@ -94,6 +151,10 @@ fn main() -> glib::ExitCode {
             );
         }
         std::mem::forget(app.hold());
+        glib::timeout_add_seconds_local(1, || {
+            finish_pomodoro();
+            glib::ControlFlow::Continue
+        });
         startup_watcher.replace(clipboard::watch());
         if let Some(system) = config::system_settings() {
             let (style, open_launcher) = (style.clone(), open_launcher.clone());
@@ -125,9 +186,17 @@ fn main() -> glib::ExitCode {
         match args.get(1).map(String::as_str) {
             Some("--daemon") => {}
             Some("quit") => app.quit(),
-            Some("clipboard") => open.unwrap_or_else(show).show_clipboard(),
             Some("search") => open.unwrap_or_else(show).set_query(&args[2..].join(" ")),
-            _ => match open {
+            Some(name) => {
+                if let Some(extension) = Extension::from_id(name) {
+                    if extension.is_instant() {
+                        ui::run_instant(extension, 1);
+                    } else {
+                        open.unwrap_or_else(show).enter(extension);
+                    }
+                }
+            }
+            None => match open {
                 Some(launcher) => launcher.close(),
                 None => {
                     show();

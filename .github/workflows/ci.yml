@@ -1,14 +1,56 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
-  check:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: arch
+            image: archlinux:latest
+            setup: pacman -Syu --noconfirm --needed base-devel rust gtk4 gtk4-layer-shell
+          - distro: fedora
+            image: fedora:latest
+            setup: |
+              dnf install -y gcc gtk4-devel gtk4-layer-shell-devel curl tar gzip
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          - distro: debian
+            image: debian:trixie
+            setup: |
+              apt-get update
+              apt-get install -y build-essential pkg-config libgtk-4-dev libgtk4-layer-shell-dev curl ca-certificates
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+    name: ${{ matrix.distro }}
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    container: ${{ matrix.image }}
     steps:
-      - run: pacman -Syu --noconfirm --needed base-devel rust gtk4 gtk4-layer-shell
+      - name: Dependencies
+        run: |
+          ${{ matrix.setup }}
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - name: Lint
+        if: matrix.distro == 'arch'
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --release
+      - name: Package
+        run: |
+          cargo build --locked --release
+          name="busca-${GITHUB_REF_NAME//\//-}-x86_64-linux-${{ matrix.distro }}"
+          mkdir -p "dist/$name"
+          cp target/release/busca README.md LICENSE CHANGELOG.md "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.distro }}
+          path: dist/*.tar.gz*

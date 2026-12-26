@@ -33,6 +33,10 @@ pub fn use_light_glyphs(light: bool) {
     LIGHT.set(light);
 }
 
+pub fn light() -> bool {
+    LIGHT.get()
+}
+
 fn embedded(name: &str) -> &'static str {
     macro_rules! glyph {
         ($($name:literal)*) => {
@@ -42,7 +46,12 @@ fn embedded(name: &str) -> &'static str {
             }
         };
     }
-    glyph!("alert" "calc" "code" "color" "copy" "doc" "file" "folder" "folder-open" "image" "info" "music" "open" "pdf" "search" "trash" "video" "zip")
+    glyph!(
+        "alert" "back" "calc" "case" "checked" "clipboard" "code" "color" "copy" "doc" "emoji"
+        "file" "folder" "folder-open" "image" "info" "ip" "json" "lorem" "music" "open" "password"
+        "pause" "pdf" "pin" "play" "pomodoro" "refresh" "search" "stop" "trash" "unchecked"
+        "video" "web" "zip"
+    )
 }
 
 fn render_glyph(name: &str, pixels: i32) -> Option<gdk::Texture> {

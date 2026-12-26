@@ -3,7 +3,7 @@
 use std::{
     cell::RefCell,
     collections::VecDeque,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Write},
     process::{Child, Command, Stdio},
     time::Instant,
 };
@@ -48,6 +48,22 @@ impl History {
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
         self.entries.iter()
     }
+}
+
+/// Copies through `wl-copy`, which works without a focused window.
+pub fn set(text: &str, sensitive: bool) -> bool {
+    let mut command = Command::new("wl-copy");
+    if sensitive {
+        command.arg("--sensitive");
+    }
+    command.stdin(Stdio::piped()).stdout(Stdio::null());
+    let copied = command.spawn().and_then(|mut child| {
+        if let Some(mut input) = child.stdin.take() {
+            input.write_all(text.as_bytes())?;
+        }
+        child.wait()
+    });
+    copied.is_ok_and(|status| status.success())
 }
 
 thread_local! {

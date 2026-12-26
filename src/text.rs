@@ -1,6 +1,11 @@
 use std::sync::LazyLock;
 
+use crate::config::Config;
+
 static PORTUGUESE: LazyLock<bool> = LazyLock::new(|| {
+    if let Some(language) = Config::load().language {
+        return language == "pt";
+    }
     ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
         .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))

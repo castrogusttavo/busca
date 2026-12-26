@@ -1,6 +1,6 @@
 [package]
 name = "busca"
-version = "2.0.0"
+version = "3.0.0"
 edition = "2024"
 rust-version = "1.93"
 description = "A light glass launcher for Wayland: apps, files and folders, written in Rust"
@@ -10,6 +10,7 @@ keywords = ["launcher", "wayland", "hyprland", "gtk4", "spotlight"]
 categories = ["gui"]
 
 [dependencies]
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 gio-unix = "0.22.11"
 gtk4 = "0.11.5"
 gtk4-layer-shell = "0.9.0"

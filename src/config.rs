@@ -17,6 +17,13 @@ pub struct Config {
     pub terminal: Option<String>,
     pub editor: String,
     pub theme: Theme,
+    /// "en" or "pt"; the locale decides when unset.
+    pub language: Option<String>,
+    /// Where web searches go, with `{}` standing for the query.
+    pub search_url: String,
+    pub suggestions: bool,
+    /// Focus, short break and long break, in minutes.
+    pub pomodoro: [u64; 3],
 }
 
 pub fn directory() -> PathBuf {
@@ -68,6 +75,10 @@ impl Config {
                 .filter(|e| !e.is_empty())
                 .unwrap_or_else(|| "nvim".into()),
             theme: Theme::Auto,
+            language: None,
+            search_url: "https://www.google.com/search?q={}".into(),
+            suggestions: true,
+            pomodoro: [25, 5, 15],
         };
         for line in text.lines().map(str::trim).filter(|l| !l.starts_with('#')) {
             let Some((key, value)) = line.split_once('=') else {
@@ -79,6 +90,14 @@ impl Config {
                 "exclude" => config.exclude = list(value),
                 "terminal" if !value.is_empty() => config.terminal = Some(value.into()),
                 "editor" if !value.is_empty() => config.editor = value.into(),
+                "search_url" if value.contains("{}") => config.search_url = value.into(),
+                "suggestions" => config.suggestions = value != "off",
+                "pomodoro" => {
+                    for (slot, minutes) in config.pomodoro.iter_mut().zip(list(value)) {
+                        *slot = minutes.parse().ok().filter(|m| *m > 0).unwrap_or(*slot);
+                    }
+                }
+                "language" if matches!(value, "en" | "pt") => config.language = Some(value.into()),
                 "theme" => {
                     config.theme = match value {
                         "light" => Theme::Light,
@@ -124,10 +143,11 @@ mod tests {
     #[test]
     fn reads_lists_and_ignores_comments() {
         let config = Config::parse(
-            "# x\nfolders = Downloads, code ,\nexclude=/tools\ntheme = light\neditor = hx\n",
+            "# x\nfolders = Downloads, code ,\nexclude=/tools\ntheme = light\neditor = hx\npomodoro = 50, x\nsuggestions = off\n",
         );
         assert_eq!(config.folders, ["Downloads", "code"]);
         assert_eq!(config.exclude, ["/tools"]);
         assert_eq!((config.theme, config.editor.as_str()), (Theme::Light, "hx"));
+        assert_eq!((config.pomodoro, config.suggestions), ([50, 5, 15], false));
     }
 }

@@ -18,12 +18,19 @@ pub enum Kind {
     Calc,
     Color,
     Clip,
+    Command,
+    Web,
+    Emoji,
+    Case,
+    Secret,
+    Toggle,
+    Timer,
 }
 
 impl Kind {
     /// Shown as a full-width row whose main action copies its key.
     pub fn is_value(self) -> bool {
-        matches!(self, Kind::Calc | Kind::Color | Kind::Clip)
+        !matches!(self, Kind::App | Kind::Folder | Kind::File | Kind::Command)
     }
 }
 
@@ -214,12 +221,28 @@ impl Usage {
         Self(entries.collect())
     }
 
+    /// Adds or removes a mark, such as a pinned entry.
+    pub fn toggle(&mut self, key: &str) {
+        if self.0.remove(key).is_none() {
+            self.0.insert(key.to_string(), 1);
+        }
+        self.save();
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+
     pub fn count(&self, key: &str) -> u32 {
         self.0.get(key).copied().unwrap_or(0)
     }
 
     pub fn record(&mut self, key: &str) {
         *self.0.entry(key.to_string()).or_default() += 1;
+        self.save();
+    }
+
+    fn save(&self) {
         let text: String = self
             .0
             .iter()
@@ -253,7 +276,7 @@ pub fn origins(items: &[Item]) -> Vec<Option<String>> {
                 .filter(|(other, twin)| *other != index && twin.name == item.name)
                 .map(|(_, twin)| ancestors(twin))
                 .collect();
-            if item.kind == Kind::App || item.kind.is_value() || others.is_empty() {
+            if !matches!(item.kind, Kind::File | Kind::Folder) || others.is_empty() {
                 return None;
             }
             let own = ancestors(item);
