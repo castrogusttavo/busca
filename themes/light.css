@@ -1,0 +1,22 @@
+:root {
+  --color-glass: rgba(246, 246, 248, 0.62);
+  --color-fill-1: rgba(0, 0, 0, 0.06);
+  --color-fill-2: rgba(0, 0, 0, 0.10);
+  --color-border: rgba(255, 255, 255, 0.55);
+  --color-border-hover: rgba(0, 0, 0, 0.20);
+  --color-divider: rgba(0, 0, 0, 0.10);
+  --color-text: rgba(0, 0, 0, 0.88);
+  --color-text-muted: rgba(0, 0, 0, 0.66);
+  --color-text-placeholder: rgba(0, 0, 0, 0.45);
+  --color-text-disabled: rgba(0, 0, 0, 0.30);
+  --color-tint-hover: rgba(0, 0, 0, 0.05);
+  --color-tint-selected: rgba(0, 0, 0, 0.10);
+  --color-tint-pressed: rgba(0, 0, 0, 0.16);
+  --color-primary: rgba(28, 28, 30, 0.92);
+  --color-on-primary: #ffffff;
+  --color-focus: rgba(0, 0, 0, 0.60);
+  --color-danger-text: #b42318;
+  --color-menu: rgba(244, 244, 246, 0.97);
+  --glass-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.18));
+  --glass-rim: inset 0 1px 1px rgba(255, 255, 255, 0.95), inset 0 -1px 1px rgba(255, 255, 255, 0.55), inset 0 0 18px rgba(255, 255, 255, 0.28);
+}
