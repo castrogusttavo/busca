@@ -1,0 +1,39 @@
+:root {
+  --color-glass: rgba(22, 22, 24, 0.70);
+  --color-fill-1: rgba(255, 255, 255, 0.08);
+  --color-fill-2: rgba(255, 255, 255, 0.14);
+  --color-border: rgba(255, 255, 255, 0.22);
+  --color-border-hover: rgba(255, 255, 255, 0.35);
+  --color-divider: rgba(255, 255, 255, 0.10);
+  --color-text: rgba(255, 255, 255, 0.95);
+  --color-text-muted: rgba(255, 255, 255, 0.78);
+  --color-text-placeholder: rgba(255, 255, 255, 0.55);
+  --color-text-disabled: rgba(255, 255, 255, 0.35);
+  --color-tint-hover: rgba(255, 255, 255, 0.07);
+  --color-tint-selected: rgba(255, 255, 255, 0.16);
+  --color-tint-pressed: rgba(255, 255, 255, 0.22);
+  --color-primary: rgba(255, 255, 255, 0.92);
+  --color-on-primary: #161618;
+  --color-focus: rgba(255, 255, 255, 0.70);
+  --color-danger-text: #ff9a93;
+  --glass-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02) 38%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.06));
+  --glass-rim: inset 0 1px 1px rgba(255, 255, 255, 0.40), inset 0 -1px 1px rgba(255, 255, 255, 0.18), inset 0 0 18px rgba(255, 255, 255, 0.07);
+  --color-menu: rgba(38, 38, 42, 0.96);
+  --shadow: 0 6px 20px rgba(0, 0, 0, 0.30);
+  --shadow-strong: 0 18px 50px rgba(0, 0, 0, 0.45);
+
+  --blur-size: 8px;
+  --blur-passes: 3;
+
+  --font: Geist, sans-serif;
+  --text-caption: 12px;  --leading-caption: 16px;
+  --text-body: 14px;     --leading-body: 20px;
+  --text-title: 16px;    --leading-title: 22px;
+  --text-search: 24px;   --leading-search: 32px;
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
+  --radius-sm: 8px; --radius-md: 12px; --radius-lg: 18px; --radius-xl: 28px; --radius-full: 999px;
+
+  --width-launcher: 680px; --height-searchbar: 60px; --height-panel: 520px; --width-cell: 112px;
+  --duration-in: 120ms; --duration-out: 80ms; --easing: cubic-bezier(0.23, 1, 0.32, 1);
+}

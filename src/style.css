@@ -1,0 +1,28 @@
+window.busca { background: transparent; }
+.column { font-family: var(--font); font-size: var(--text-body); color: var(--color-text); animation: appear var(--duration-in) var(--easing); }
+@keyframes appear { from { opacity: 0; } to { opacity: 1; } }
+.glass { background: var(--color-glass); border: 1px solid var(--color-border); border-radius: var(--radius-xl); background-image: var(--glass-sheen); box-shadow: var(--glass-rim); }
+.searchbar { border-radius: var(--radius-full); padding: 0 var(--space-6); }
+.searchbar .lens { opacity: 0.78; }
+text.query, .ghost { font-size: var(--text-search); caret-color: var(--color-text); }
+text.query > placeholder, .ghost { color: var(--color-text-placeholder); }
+button { background: none; border: none; box-shadow: none; outline: none; min-height: 0; min-width: 0; padding: 0; color: inherit; font-weight: normal; }
+button.cell { border-radius: var(--radius-md); padding: var(--space-2) 0; }
+button.cell label { font-size: var(--text-caption); }
+button.cell label.muted { color: var(--color-text-muted); }
+button.cell:hover { background: var(--color-tint-hover); }
+button.cell.selected { background: var(--color-tint-selected); }
+button.cell:active { background: var(--color-tint-pressed); }
+button.chip { border-radius: var(--radius-full); background: var(--color-fill-1); color: var(--color-text-muted); padding: var(--space-1) var(--space-3); }
+button.chip:hover { background: var(--color-fill-2); }
+button.chip.selected { background: var(--color-tint-selected); color: var(--color-text); }
+button.primary { border-radius: var(--radius-full); background: var(--color-primary); color: var(--color-on-primary); padding: var(--space-1) var(--space-3); }
+.section { font-size: var(--text-caption); color: var(--color-text-muted); padding: var(--space-3) var(--space-2) var(--space-2); }
+separator { background: var(--color-divider); min-height: 1px; }
+.muted { color: var(--color-text-muted); }
+.footer { font-size: var(--text-caption); color: var(--color-text-muted); padding: var(--space-2) var(--space-4); }
+.danger { color: var(--color-danger-text); }
+popover.actions > contents { background: var(--color-menu); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-2); box-shadow: var(--shadow); color: var(--color-text); }
+popover.actions button { padding: var(--space-2); border-radius: var(--radius-sm); }
+popover.actions button:hover, popover.actions button:focus { background: var(--color-tint-selected); }
+popover.actions .keys { font-size: var(--text-caption); color: var(--color-text-muted); }
